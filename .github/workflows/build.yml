@@ -1,23 +1,29 @@
-name: Build A326B kernel
+name: Build A32x EROFS kernel
 
 on:
   workflow_dispatch:
+  push:
+    branches: [ a32x-kernel ]
 
 jobs:
   build:
     runs-on: ubuntu-22.04
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
 
-      - name: Install dependencies
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+        with:
+          ref: a32x-kernel
+          fetch-depth: 1
+
+      - name: Install build dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y bc bison flex build-essential libssl-dev libelf-dev \
             zip curl git python3 binutils lz4 cpio libtinfo5 \
             clang-12 lld-12 llvm-12 gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi
 
-      - name: Prepare toolchains
+      - name: Set up toolchains
         run: |
           mkdir -p toolchains/gcc-arm64/bin toolchains/gcc-arm/bin
           ln -s /usr/lib/llvm-12 toolchains/clang
@@ -28,29 +34,8 @@ jobs:
           for t in /usr/bin/arm-linux-gnueabi-*; do
             ln -sf "$t" "toolchains/gcc-arm/bin/$(basename "$t")"
           done
-
-      - name: Prepare AnyKernel3
-        run: |
-          git clone --depth=1 https://github.com/osm0sis/AnyKernel3 AnyKernel3
-          rm -rf AnyKernel3/.git
-          f=AnyKernel3/anykernel.sh
-          sed -i 's/^kernel.string=.*/kernel.string=A326B EROFS kernel/' $f
-          sed -i 's/^do.devicecheck=.*/do.devicecheck=1/' $f
-          sed -i 's/^device.name1=.*/device.name1=a32x/' $f
-          sed -i 's/^device.name2=.*/device.name2=a326b/' $f
-          sed -i 's/^device.name3=.*/device.name3=/' $f
-          sed -i 's/^device.name4=.*/device.name4=/' $f
-          sed -i 's/^device.name5=.*/device.name5=/' $f
-          sed -i 's|^block=.*|block=boot;|' $f
-          sed -i 's/^is_slot_device=.*/is_slot_device=0;/' $f
-          grep -nE '^(kernel.string|do.devicecheck|device.name|block|is_slot_device)' $f
-
-      - name: Remove missing KernelSU hooks
-        run: |
-          ls -la drivers/kernelsu || true
-          sed -i '/kernelsu/d' drivers/Kconfig
-          sed -i '/kernelsu/d' drivers/Makefile
-          grep -n kernelsu drivers/Kconfig drivers/Makefile || echo "kernelsu refs removed"
+          ls toolchains/clang/bin | head -n 5
+          ls toolchains/gcc-arm64/bin | head -n 5
 
       - name: Enable EROFS in defconfig
         run: |
@@ -66,35 +51,41 @@ jobs:
           grep -n '^DEFCONFIG' build_kernel.sh
 
       - name: Build kernel
-        id: build
-        continue-on-error: true
         env:
           CC: clang
         run: bash build_kernel.sh
 
-      - name: Show build errors
-        if: always()
+      - name: Verify kernel output
         run: |
-          grep -nE "error:|Error [0-9]|can't open|undefined reference" output/build.log | tail -n 40 || true
-          tail -n 40 output/build.log || true
+          ls -lh out/arch/arm64/boot/Image out/arch/arm64/boot/Image.gz
+          grep -E "CONFIG_EROFS_FS" out/.config || true
 
-      - name: Check EROFS in final config
-        if: always()
-        run: grep EROFS out/.config || true
+      - name: Prepare AnyKernel3
+        run: |
+          git clone --depth=1 https://github.com/osm0sis/AnyKernel3 anykernel
+          cd anykernel
+          rm -rf .git .github
+          cp ../out/arch/arm64/boot/Image.gz Image.gz
+          f=anykernel.sh
+          sed -i 's/^kernel.string=.*/kernel.string=A326B EROFS kernel/I' "$f"
+          sed -i 's/^do.devicecheck=.*/do.devicecheck=1;/I' "$f"
+          sed -i 's/^device.name1=.*/device.name1=a32x;/I' "$f"
+          sed -i 's/^device.name2=.*/device.name2=a326b;/I' "$f"
+          sed -i 's|^BLOCK=.*|BLOCK=boot;|I' "$f"
+          sed -i 's/^IS_SLOT_DEVICE=.*/IS_SLOT_DEVICE=0;/I' "$f"
+          grep -inE 'kernel.string|do.devicecheck|device.name|BLOCK|IS_SLOT_DEVICE' "$f"
+          zip -r ../output/Rufnx-a32x-$(date +%Y%m%d-%H%M).zip .
+          cd ..
+          mkdir -p output
+          cp out/.config output/kernel.config || true
+          cp build.log output/build.log || true
 
-      - name: Upload results
-        if: always()
+      - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: kernel
-          if-no-files-found: warn
+          name: a32x-erofs-kernel
           path: |
             output/*.zip
+            output/kernel.config
             output/build.log
-            out/.config
-            out/arch/arm64/boot/Image*
-            out/arch/arm64/boot/dtbo.img
-
-      - name: Fail if build failed
-        if: steps.build.outcome == 'failure'
-        run: exit 1
+          if-no-files-found: error
