@@ -45,6 +45,13 @@ jobs:
           sed -i 's/^is_slot_device=.*/is_slot_device=0;/' $f
           grep -nE '^(kernel.string|do.devicecheck|device.name|block|is_slot_device)' $f
 
+      - name: Remove missing KernelSU hooks
+        run: |
+          ls -la drivers/kernelsu || true
+          sed -i '/kernelsu/d' drivers/Kconfig
+          sed -i '/kernelsu/d' drivers/Makefile
+          grep -n kernelsu drivers/Kconfig drivers/Makefile || echo "kernelsu refs removed"
+
       - name: Enable EROFS in defconfig
         run: |
           f=arch/arm64/configs/a32x_defconfig
@@ -65,9 +72,11 @@ jobs:
           CC: clang
         run: bash build_kernel.sh
 
-      - name: Show build log
+      - name: Show build errors
         if: always()
-        run: tail -n 200 output/build.log || true
+        run: |
+          grep -nE "error:|Error [0-9]|can't open|undefined reference" output/build.log | tail -n 40 || true
+          tail -n 40 output/build.log || true
 
       - name: Check EROFS in final config
         if: always()
