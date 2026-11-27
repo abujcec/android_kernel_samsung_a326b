@@ -1,0 +1,30 @@
+name: Build A326B kernel
+on: workflow_dispatch
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bc bison flex build-essential libssl-dev libelf-dev zip curl git python3 binutils lz4 cpio libtinfo5 || sudo apt-get install -y bc bison flex build-essential libssl-dev libelf-dev zip curl git python3 binutils lz4 cpio
+      - name: Enable EROFS in defconfig
+        run: |
+          f=arch/arm64/configs/a32x_defconfig
+          sed -i 's/^# CONFIG_EROFS_FS is not set$/CONFIG_EROFS_FS=y/' $f
+          printf '%s\n' CONFIG_EROFS_FS_XATTR=y CONFIG_EROFS_FS_POSIX_ACL=y CONFIG_EROFS_FS_SECURITY=y CONFIG_EROFS_FS_ZIP=y >> $f
+          sed -i 's/^DEFCONFIG=.*/DEFCONFIG="a32x_defconfig"/' build_kernel.sh
+      - name: Build
+        env:
+          CC: clang
+        run: bash build_kernel.sh
+      - name: Check EROFS
+        run: grep EROFS out/.config
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kernel
+          path: |
+            output/*.zip
+            output/build.log
+            out/.config
