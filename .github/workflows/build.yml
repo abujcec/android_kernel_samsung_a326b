@@ -28,8 +28,22 @@ jobs:
           for t in /usr/bin/arm-linux-gnueabi-*; do
             ln -sf "$t" "toolchains/gcc-arm/bin/$(basename "$t")"
           done
-          ls toolchains/clang/bin | head -n 5
-          ls toolchains/gcc-arm64/bin | head -n 5
+
+      - name: Prepare AnyKernel3
+        run: |
+          git clone --depth=1 https://github.com/osm0sis/AnyKernel3 AnyKernel3
+          rm -rf AnyKernel3/.git
+          f=AnyKernel3/anykernel.sh
+          sed -i 's/^kernel.string=.*/kernel.string=A326B EROFS kernel/' $f
+          sed -i 's/^do.devicecheck=.*/do.devicecheck=1/' $f
+          sed -i 's/^device.name1=.*/device.name1=a32x/' $f
+          sed -i 's/^device.name2=.*/device.name2=a326b/' $f
+          sed -i 's/^device.name3=.*/device.name3=/' $f
+          sed -i 's/^device.name4=.*/device.name4=/' $f
+          sed -i 's/^device.name5=.*/device.name5=/' $f
+          sed -i 's|^block=.*|block=boot;|' $f
+          sed -i 's/^is_slot_device=.*/is_slot_device=0;/' $f
+          grep -nE '^(kernel.string|do.devicecheck|device.name|block|is_slot_device)' $f
 
       - name: Enable EROFS in defconfig
         run: |
@@ -53,7 +67,7 @@ jobs:
 
       - name: Show build log
         if: always()
-        run: cat output/build.log || true
+        run: tail -n 200 output/build.log || true
 
       - name: Check EROFS in final config
         if: always()
